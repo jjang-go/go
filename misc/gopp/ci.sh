@@ -5,7 +5,7 @@ unset GOROOT GOFLAGS GOEXPERIMENT
 export GOTOOLCHAIN=local GOAMD64=v1 GOENV=off GOWORK=off
 test "$(uname -sm)" = "Linux x86_64"
 export STOCK=d8a24c1c9c551029d7e96bede05c9824b3d5a9aa
-export PREVIOUS=a4f7f4ae1d838cc8db4103db47a44c34af6151c6
+export PREVIOUS=967fc7b391729fcc39c224f726095e12f9d390ae
 CANDIDATE=$(git rev-parse HEAD)
 export CANDIDATE
 work=$(mktemp -d)

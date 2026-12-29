@@ -1,47 +1,35 @@
-# Go++ byte sum experiment
+# Go++ byte sum (Linux/amd64)
 
-Git Flow uses feature/* PRs into develop. Cut release/* from develop and
-hotfix/* from master. Merge releases and fixes into master and back into
-develop. No branch protection is configured by this experiment.
+Build the fork normally with src/make.bash. No source patch, new language
+keyword or opt-in flag. See src/cmd/compile/internal/walk/range.go and
+src/runtime/gopp_amd64.{go,s}. A narrow uint64 reduction on []byte can use
+a runtime helper. A whole-function, zero-initialized reduction can tail-call
+it. -N and instrumented builds retain ordinary range lowering.
 
-## Reproduce on Linux amd64
+Run bash misc/gopp/ci.sh in a full Git checkout of this branch with Rust
+1.101.0, Python 3, curl, Bash, GNU utilities and a C linker. The CI script
+uses the verified Go 1.27.5 archive only to bootstrap the pinned upstream
+Go development revision. It builds three compilers from Git source trees
+and checks the stock, CALL and JMP code paths. Candidate is committed HEAD.
+Review the two pins in ci.sh when merging a release. Keep the previous
+source commit reachable (merge with history; don't squash away the baseline).
 
-Run `bash misc/gopp/ci.sh` from the checkout with Bash, Python 3, curl,
-GNU coreutils, patch, tar, a linker and rustc 1.101.0. Use GO_ARCHIVE to
-supply an absolute path to an existing go1.27.5.linux-amd64.tar.gz.
-The script checks the SHA256 and uses temporary, isolated toolchains and
-build caches. It writes misc/gopp/run.json. CI uploads that file for 14 days.
+- Stock d8a24c1c9c55: upstream revision at the fork base.
+- Previous 967fc7b39172: v0.2 port to that same revision, including support
+  for compiler-promoted return slots. This is not the old 1.27.5 binary.
+- Rust -O is an independent reference; its ratios are reported separately.
 
-The candidate is the pinned Go 1.27.5 distribution plus gopp.patch, not
-the repository's moving src/ tree. Changes outside this fixture do not
-enter the candidate. The compiler matches a narrow loop on a byte slice
-with a new range variable and a local uint64 accumulator. Instrumented
-builds and -N keep the ordinary loop. The runtime uses SSE2 for chunks
-up to 64 KiB. No new Go keywords or flags are required.
+Each size from 1 through 32, plus 63/64/65, 4096 and 1048576 bytes, gets a
+warmup and 20 timed blocks on one allowed CPU. Balanced orders alternate
+which implementation runs first. Each sample repeats reads of one buffer
+min(2 million, floor(64 MiB / size)) times. Validate checksums and save
+all times, binary hashes, revisions and orders in run.json. The changed
+iteration count means old total milliseconds are not directly comparable.
 
-The workflow checks pull requests targeting develop, master and release/*
-and pushes to develop, master, release/* or hotfix/*. Both regression and
-inconclusive results return a nonzero status. Branch protection is a
-separate setting. A hosted runner is not an isolated release benchmark.
-
-## Method
-
-Go and Go++ run correctness checks for unaligned inputs, boundaries, nil,
-wraparound and reused loop variables. Verify the candidate call site and
-checksum every timed run, including Rust (-O). Use one allowed logical CPU
-and GOMAXPROCS=1. Repeat reads of the same buffer floor(256 MiB / size)
-times per sample. The program times only the loop. Each size gets one
-warm-up per binary and 20 pairs with 10 AB and 10 BA in shuffled order.
-Rust and any optional historical executables are interleaved outside
-each adjacent pair. Input order for standalone runs:
-
-    python3 gate.py ./stock ./candidate CPU ./rust [./historical ...] > run.json
-
-The ratio is candidate elapsed time / stock Go elapsed time for each pair.
-Use sorted ratios 6 and 15 (1-based) as the interval for the median.
-Coverage is about 95.86% per size for independent continuous observations.
-It does not cover all sizes jointly. PASS requires the upper bound <= 1.05.
-FAIL means the lower bound exceeds 1.05. REVIEW means the interval overlaps
-the limit. Errors also fail the job. Do not discard outliers or rerun until
-green. The test measures one byte-sum kernel. It does not guarantee parity
-with Rust, preservation of every prior gain or general compiler correctness.
+Compare candidate time to each Go baseline within each block. Bounds are
+the 6th and 15th sorted ratios (about 95.86% coverage for an independent
+continuous sample, per comparison only). Upper <= 1.05 passes, lower > 1.05
+fails; overlap requires review. FAIL and REVIEW both fail CI. Rust uses the
+same display thresholds without blocking CI. Hosted runners can be noisy.
+This is a single-kernel test, not a general language performance guarantee.
+The Actions check does not itself configure required branch protection.

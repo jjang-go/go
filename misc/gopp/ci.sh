@@ -41,5 +41,7 @@ grep -F 'CALL runtime.goPPByteSum' "$work/previous.asm"
 grep -F 'JMP runtime.goPPByteSum' "$work/candidate.asm"
 rustc --version
 rustc -O misc/gopp/bench.rs -o "$work/rust"
+g++ --version | head -n 1
+g++ -O3 -std=c++20 misc/gopp/bench.cpp -o "$work/cpp"
 cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
-python3 misc/gopp/gate.py "$work/stock" "$work/previous" "$work/candidate" "$work/rust" "$cpu" > misc/gopp/run.json
+python3 misc/gopp/gate.py "$work/stock" "$work/previous" "$work/candidate" "$work/rust" "$work/cpp" "$cpu" > misc/gopp/run.json

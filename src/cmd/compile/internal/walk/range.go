@@ -14,6 +14,7 @@ import (
 	"cmd/compile/internal/ssagen"
 	"cmd/compile/internal/typecheck"
 	"cmd/compile/internal/types"
+	"cmd/internal/obj"
 	"cmd/internal/src"
 	"cmd/internal/sys"
 )
@@ -40,6 +41,9 @@ func cheapComputableIndex(width int64) bool {
 // the returned node.
 func (w *walkState) walkRange(nrange *ir.RangeStmt) ir.Node {
 	base.Assert(!nrange.DistinctVars) // Should all be rewritten before escape analysis
+	if fast := w.goPPByteSum(nrange); fast != nil {
+		return fast
+	}
 	if isMapClear(nrange) {
 		return w.mapRangeClear(nrange)
 	}
@@ -657,4 +661,99 @@ func (w *walkState) arrayClear(wbPos src.XPos, a ir.Node, nrange *ir.RangeStmt) 
 	n.Cond = typecheck.DefaultLit(n.Cond, nil)
 	typecheck.Stmts(w.curfunc, n.Body)
 	return w.walkStmt(n)
+}
+
+// goPPByteSum recognizes only a private accumulator and a fresh iteration
+// variable. A pre-existing iteration variable must retain its last value.
+func (w *walkState) goPPByteSum(r *ir.RangeStmt) ir.Node {
+	if ssagen.Arch.LinkArch.Family != sys.AMD64 || base.Flag.N != 0 || base.Flag.Cfg.Instrumenting || base.Flag.CompilingRuntime {
+		return nil
+	}
+	if r.Label != nil || !r.Def || !ir.IsBlank(r.Key) || len(r.Body) != 1 || len(r.Init()) != 0 {
+		return nil
+	}
+	b, ok := r.X.(*ir.Name)
+	if !ok || !types.Identical(b.Type(), types.NewSlice(types.Types[types.TUINT8])) {
+		return nil
+	}
+	v, ok := r.Value.(*ir.Name)
+	if !ok || !ir.DeclaredBy(v, r) || v.Addrtaken() || v.Class != ir.PAUTO {
+		return nil
+	}
+	a, ok := r.Body[0].(*ir.AssignOpStmt)
+	if !ok || a.AsOp != ir.OADD || len(a.Init()) != 0 {
+		return nil
+	}
+	sum, ok := a.X.(*ir.Name)
+	if !ok || (sum.Class != ir.PAUTO && sum.Class != ir.PPARAMOUT) || sum.Addrtaken() || sum.Type() != types.Types[types.TUINT64] {
+		return nil
+	}
+	c, ok := a.Y.(*ir.ConvExpr)
+	if !ok || c.Op() != ir.OCONV || c.X != v || len(c.Init()) != 0 {
+		return nil
+	}
+	var init ir.Nodes
+	value := w.mkcall("goPPByteSum", sum.Type(), &init, b)
+	if len(init) == 0 && w.directByteSum(r, b, sum) {
+		// Avoid tail-jump and dispatch overhead for 0–7 byte slices.
+		pos := r.Pos()
+		length := func() ir.Node { return ir.NewUnaryExpr(pos, ir.OLEN, b) }
+		at := func(i int64) ir.Node {
+			x := ir.NewIndexExpr(pos, b, ir.NewInt(pos, i))
+			return typecheck.Conv(w.curfunc, typecheck.Expr(w.curfunc, x), sum.Type())
+		}
+		ret := func(x ir.Node) ir.Node { return ir.NewReturnStmt(pos, []ir.Node{x}) }
+		eq := func(i int64) ir.Node { return ir.NewBinaryExpr(pos, ir.OEQ, length(), ir.NewInt(pos, i)) }
+		add := func(x, y ir.Node) ir.Node { return ir.NewBinaryExpr(pos, ir.OADD, x, y) }
+		addSum := func(i int64) ir.Node { return ir.NewAssignOpStmt(pos, ir.OADD, sum, at(i)) }
+		tiny := ir.NewIfStmt(pos, ir.NewBinaryExpr(pos, ir.OLE, length(), ir.NewInt(pos, 7)), []ir.Node{
+			ir.NewIfStmt(pos, eq(1), []ir.Node{ret(at(0))}, nil),
+			ir.NewIfStmt(pos, eq(2), []ir.Node{ret(add(at(0), at(1)))}, nil),
+			ir.NewIfStmt(pos, ir.NewBinaryExpr(pos, ir.OGE, length(), ir.NewInt(pos, 4)), []ir.Node{
+				ir.NewAssignStmt(pos, sum, add(add(at(0), at(1)), add(at(2), at(3)))),
+				ir.NewIfStmt(pos, eq(4), []ir.Node{ret(sum)}, nil),
+				addSum(4),
+				ir.NewIfStmt(pos, eq(5), []ir.Node{ret(sum)}, nil),
+				addSum(5),
+				ir.NewIfStmt(pos, eq(6), []ir.Node{ret(sum)}, nil),
+				ret(add(sum, at(6))),
+			}, nil),
+			ir.NewIfStmt(pos, eq(3), []ir.Node{ret(add(add(at(0), at(1)), at(2)))}, nil),
+			ret(ir.NewInt(pos, 0)),
+		}, nil)
+		return ir.NewBlockStmt(pos, []ir.Node{
+			w.walkStmt(typecheck.Stmt(w.curfunc, tiny)),
+			ir.NewTailCallStmt(pos, value),
+		})
+	}
+	stmt := typecheck.Stmt(w.curfunc, ir.NewAssignOpStmt(r.Pos(), ir.OADD, sum, value))
+	stmt.(ir.InitNode).SetInit(init)
+	return w.walkStmt(stmt)
+}
+
+// directByteSum allows a tail jump only for an entire, ABI-identical
+// reduction. The ordered body must have no side effects after the loop
+// and the input must come from the caller, not from this stack frame.
+func (w *walkState) directByteSum(r *ir.RangeStmt, b, sum *ir.Name) bool {
+	f := w.curfunc
+	t := f.Type()
+	if f.ABI != obj.ABIInternal || f.IsClosure() || f.HasDefer() || t.Recv() != nil ||
+		t.NumParams() != 1 || t.NumResults() != 1 || t.Results()[0].Type != sum.Type() ||
+		!types.Identical(t.Params()[0].Type, b.Type()) {
+		return false
+	}
+	body := f.Body
+	if len(body) != 6 || body[4] != r || body[0].Op() != ir.ODCL || body[2].Op() != ir.ODCL {
+		return false
+	}
+	start, ok := body[1].(*ir.AssignStmt)
+	if !ok || start.X != sum || start.Y != nil {
+		return false
+	}
+	load, ok := body[3].(*ir.AssignStmt)
+	if !ok || !b.AutoTemp() || load.X != b || load.Y == nil || load.Y.Op() != ir.ONAME || load.Y.(*ir.Name).Class != ir.PPARAM {
+		return false
+	}
+	ret, ok := body[5].(*ir.ReturnStmt)
+	return ok && len(ret.Init()) == 0 && len(ret.Results) == 1 && ret.Results[0] == sum
 }

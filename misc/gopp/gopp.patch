@@ -105,10 +105,10 @@ index 0000000..b1dccb7
 +}
 diff --git a/src/runtime/gopp_amd64.s b/src/runtime/gopp_amd64.s
 new file mode 100644
-index 0000000..aa60c5b
+index 0000000..ad161a9
 --- /dev/null
 +++ b/src/runtime/gopp_amd64.s
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,69 @@
 +#include "textflag.h"
 +
 +// Input length is 0..65536. SSE2 is baseline on amd64.
@@ -149,12 +149,26 @@ index 0000000..aa60c5b
 +	CMPQ CX, $16
 +	JAE vector
 +reduce:
++	TESTQ $8, CX
++	JE four
++	MOVQ (SI), X3
++	PSADBW X0, X3
++	PADDQ X3, X1
++	ADDQ $8, SI
++four:
++	TESTQ $4, CX
++	JE fold
++	MOVL (SI), X3
++	PSADBW X0, X3
++	PADDQ X3, X1
++	ADDQ $4, SI
++fold:
 +	PADDQ X2, X1
 +	MOVOU X1, X2
 +	PSRLDQ $8, X2
 +	PADDQ X2, X1
 +	MOVQ X1, AX
-+	TESTQ CX, CX
++	ANDQ $3, CX
 +	JE done
 +scalar:
 +	MOVBLZX (SI), DX

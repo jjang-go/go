@@ -40,6 +40,9 @@ func cheapComputableIndex(width int64) bool {
 // the returned node.
 func (w *walkState) walkRange(nrange *ir.RangeStmt) ir.Node {
 	base.Assert(!nrange.DistinctVars) // Should all be rewritten before escape analysis
+	if fast := w.goPPByteSum(nrange); fast != nil {
+		return fast
+	}
 	if isMapClear(nrange) {
 		return w.mapRangeClear(nrange)
 	}
@@ -657,4 +660,40 @@ func (w *walkState) arrayClear(wbPos src.XPos, a ir.Node, nrange *ir.RangeStmt) 
 	n.Cond = typecheck.DefaultLit(n.Cond, nil)
 	typecheck.Stmts(w.curfunc, n.Body)
 	return w.walkStmt(n)
+}
+
+// goPPByteSum recognizes only a private accumulator and a fresh iteration
+// variable. A pre-existing iteration variable must retain its last value.
+func (w *walkState) goPPByteSum(r *ir.RangeStmt) ir.Node {
+	if ssagen.Arch.LinkArch.Family != sys.AMD64 || base.Flag.N != 0 || base.Flag.Cfg.Instrumenting || base.Flag.CompilingRuntime {
+		return nil
+	}
+	if r.Label != nil || !r.Def || !ir.IsBlank(r.Key) || len(r.Body) != 1 || len(r.Init()) != 0 {
+		return nil
+	}
+	b, ok := r.X.(*ir.Name)
+	if !ok || !types.Identical(b.Type(), types.NewSlice(types.Types[types.TUINT8])) {
+		return nil
+	}
+	v, ok := r.Value.(*ir.Name)
+	if !ok || !ir.DeclaredBy(v, r) || v.Addrtaken() || v.Class != ir.PAUTO {
+		return nil
+	}
+	a, ok := r.Body[0].(*ir.AssignOpStmt)
+	if !ok || a.AsOp != ir.OADD || len(a.Init()) != 0 {
+		return nil
+	}
+	sum, ok := a.X.(*ir.Name)
+	if !ok || sum.Class != ir.PAUTO || sum.Addrtaken() || sum.Type() != types.Types[types.TUINT64] {
+		return nil
+	}
+	c, ok := a.Y.(*ir.ConvExpr)
+	if !ok || c.Op() != ir.OCONV || c.X != v || len(c.Init()) != 0 {
+		return nil
+	}
+	var init ir.Nodes
+	value := w.mkcall("goPPByteSum", sum.Type(), &init, b)
+	stmt := typecheck.Stmt(w.curfunc, ir.NewAssignOpStmt(r.Pos(), ir.OADD, sum, value))
+	stmt.(ir.InitNode).SetInit(init)
+	return w.walkStmt(stmt)
 }

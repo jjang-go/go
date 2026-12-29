@@ -314,3 +314,4 @@ func asanregisterglobals(unsafe.Pointer, uintptr)
 
 // used by testing.B.Loop
 func KeepAlive(interface{})
+func goPPByteSum([]byte) uint64

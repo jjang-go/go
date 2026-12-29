@@ -1,12 +1,22 @@
-use std::{time::Instant,hint::black_box};
+use std::{hint::black_box, time::Instant};
+
 #[inline(never)]
-fn sum(b:&[u8])->u64{let mut n=0u64;for &x in b{n+=x as u64;}n}
-fn main(){
- let size:usize=std::env::args().nth(1).unwrap().parse().unwrap();
- let b:Vec<u8>=(0..2<<20).map(|i|(i*37+11)as u8).collect();
- let data=&b[..size];
- let mut sink=0u64;
- let start=Instant::now();
- for _ in 0..268435456/size {sink+=sum(black_box(data));}
- println!("{} {}",start.elapsed().as_nanos(),sink);
+fn sum(bytes: &[u8]) -> u64 {
+    let mut total = 0;
+    for &byte in bytes {
+        total += byte as u64;
+    }
+    total
+}
+
+fn main() {
+    let size: usize = std::env::args().nth(1).unwrap().parse().unwrap();
+    let data: Vec<u8> = (0..size).map(|i| (i * 37 + 11) as u8).collect();
+    let iterations = (67108864 / size).min(2000000);
+    let mut sink = 0;
+    let start = Instant::now();
+    for _ in 0..iterations {
+        sink += sum(black_box(data.as_slice()));
+    }
+    println!("{} {}", start.elapsed().as_nanos(), sink);
 }

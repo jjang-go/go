@@ -35,7 +35,11 @@ func last(b []byte) (uint64, byte) {
 	return n, x
 }
 func main() {
-	b := make([]byte, 2<<20)
+	length := 2 << 20
+	if len(os.Args) > 1 {
+		length, _ = strconv.Atoi(os.Args[1])
+	}
+	b := make([]byte, length)
 	for i := range b {
 		b[i] = byte(i*37 + 11)
 	}
@@ -66,7 +70,7 @@ func main() {
 		return
 	}
 	size, _ := strconv.Atoi(os.Args[1])
-	iters := 268435456 / size
+	iters := min(2000000, 67108864/size)
 	b = b[:size]
 	var sink uint64
 	start := time.Now()

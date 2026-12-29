@@ -1,35 +1,44 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 unset GOROOT GOFLAGS GOEXPERIMENT
 export GOTOOLCHAIN=local GOAMD64=v1 GOENV=off GOWORK=off
 test "$(uname -sm)" = "Linux x86_64"
+export STOCK=d8a24c1c9c551029d7e96bede05c9824b3d5a9aa
+export PREVIOUS=a4f7f4ae1d838cc8db4103db47a44c34af6151c6
+CANDIDATE=$(git rev-parse HEAD)
+export CANDIDATE
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-archive="$work/go.tar.gz"
-if [[ -n ${GO_ARCHIVE:-} ]]; then
-  cp "$GO_ARCHIVE" "$archive"
-else
-  curl -fsSL --retry 3 https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o "$archive"
-fi
-echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  $archive" | sha256sum -c -
-tar xzf "$archive" -C "$work"
-cp -a "$work/go" "$work/plus"
-patch --batch --fuzz=0 -d "$work/plus" -p1 < gopp.patch
-export GOCACHE="$work/stock-cache"
-"$work/go/bin/go" version
-"$work/go/bin/go" build -o "$work/stock" bench.go
+curl -fsSL --retry 3 https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o "$work/boot.tgz"
+echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  $work/boot.tgz" | sha256sum -c -
+tar xzf "$work/boot.tgz" -C "$work"
+export GOROOT_BOOTSTRAP="$work/go"
+mkdir "$work/base"
+git archive "$STOCK" | tar -x -C "$work/base"
+echo 'devel go1.28-d8a24c1c9c55' > "$work/base/VERSION"
 export GOCACHE="$work/compiler-cache"
-"$work/plus/bin/go" build -o "$work/plus/pkg/tool/linux_amd64/compile" cmd/compile
-export GOCACHE="$work/plus-cache"
-"$work/plus/bin/go" build -o "$work/candidate" bench.go
-for binary in stock candidate; do
-  "$work/go/bin/go" tool objdump -s '^main.sum$' "$work/$binary" > "$work/$binary.asm"
-  test -s "$work/$binary.asm"
-done
-grep -F 'CALL runtime.goPPByteSum' "$work/candidate.asm"
+(cd "$work/base/src" && bash make.bash)
+# Use the same bootstrap tools and generated files for all three builds.
+# Replace all tracked src files, including deletions, with the exact tree.
+build() {
+  local name=$1 rev=$2 root="$work/root-$1"
+  echo "Building $name from $rev"
+  cp -a "$work/base" "$root"
+  git ls-tree -rz --name-only "$STOCK" -- src | (cd "$root" && xargs -0 rm -f --)
+  git archive "$rev" src | tar -x -C "$root"
+  "$root/bin/go" build -o "$root/pkg/tool/linux_amd64/compile" cmd/compile
+  GOCACHE="$work/cache-$name" "$root/bin/go" build -o "$work/$name" misc/gopp/bench.go
+  "$work/base/bin/go" tool objdump -s '^main.sum$' "$work/$name" > "$work/$name.asm"
+  test -s "$work/$name.asm"
+}
+build stock "$STOCK"
+build previous "$PREVIOUS"
+build candidate "$CANDIDATE"
 if grep -F 'goPPByteSum' "$work/stock.asm"; then exit 1; fi
+grep -F 'CALL runtime.goPPByteSum' "$work/previous.asm"
+grep -F 'JMP runtime.goPPByteSum' "$work/candidate.asm"
 rustc --version
-rustc -O bench.rs -o "$work/rust"
+rustc -O misc/gopp/bench.rs -o "$work/rust"
 cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
-python3 gate.py "$work/stock" "$work/candidate" "$cpu" "$work/rust" > run.json
+python3 misc/gopp/gate.py "$work/stock" "$work/previous" "$work/candidate" "$work/rust" "$cpu" > misc/gopp/run.json

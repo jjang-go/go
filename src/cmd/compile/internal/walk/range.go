@@ -695,7 +695,7 @@ func (w *walkState) goPPByteSum(r *ir.RangeStmt) ir.Node {
 	var init ir.Nodes
 	value := w.mkcall("goPPByteSum", sum.Type(), &init, b)
 	if len(init) == 0 && w.directByteSum(r, b, sum) {
-		// Avoid even a tail jump when up to three loads suffice.
+		// Avoid tail-jump and dispatch overhead for 0–7 byte slices.
 		pos := r.Pos()
 		length := func() ir.Node { return ir.NewUnaryExpr(pos, ir.OLEN, b) }
 		at := func(i int64) ir.Node {
@@ -704,12 +704,21 @@ func (w *walkState) goPPByteSum(r *ir.RangeStmt) ir.Node {
 		}
 		ret := func(x ir.Node) ir.Node { return ir.NewReturnStmt(pos, []ir.Node{x}) }
 		eq := func(i int64) ir.Node { return ir.NewBinaryExpr(pos, ir.OEQ, length(), ir.NewInt(pos, i)) }
-		tiny := ir.NewIfStmt(pos, ir.NewBinaryExpr(pos, ir.OLE, length(), ir.NewInt(pos, 3)), []ir.Node{
-			ir.NewIfStmt(pos, eq(3), []ir.Node{
-				ret(ir.NewBinaryExpr(pos, ir.OADD, ir.NewBinaryExpr(pos, ir.OADD, at(0), at(1)), at(2))),
+		add := func(x, y ir.Node) ir.Node { return ir.NewBinaryExpr(pos, ir.OADD, x, y) }
+		addSum := func(i int64) ir.Node { return ir.NewAssignOpStmt(pos, ir.OADD, sum, at(i)) }
+		tiny := ir.NewIfStmt(pos, ir.NewBinaryExpr(pos, ir.OLE, length(), ir.NewInt(pos, 7)), []ir.Node{
+			ir.NewIfStmt(pos, ir.NewBinaryExpr(pos, ir.OGE, length(), ir.NewInt(pos, 4)), []ir.Node{
+				ir.NewAssignStmt(pos, sum, add(add(at(0), at(1)), add(at(2), at(3)))),
+				ir.NewIfStmt(pos, eq(4), []ir.Node{ret(sum)}, nil),
+				addSum(4),
+				ir.NewIfStmt(pos, eq(5), []ir.Node{ret(sum)}, nil),
+				addSum(5),
+				ir.NewIfStmt(pos, eq(6), []ir.Node{ret(sum)}, nil),
+				ret(add(sum, at(6))),
 			}, nil),
-			ir.NewIfStmt(pos, eq(2), []ir.Node{ret(ir.NewBinaryExpr(pos, ir.OADD, at(0), at(1)))}, nil),
+			ir.NewIfStmt(pos, eq(2), []ir.Node{ret(add(at(0), at(1)))}, nil),
 			ir.NewIfStmt(pos, eq(1), []ir.Node{ret(at(0))}, nil),
+			ir.NewIfStmt(pos, eq(3), []ir.Node{ret(add(add(at(0), at(1)), at(2)))}, nil),
 			ret(ir.NewInt(pos, 0)),
 		}, nil)
 		return ir.NewBlockStmt(pos, []ir.Node{

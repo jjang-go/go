@@ -209,6 +209,10 @@ func eliminateDisjointDeadStores(b *ssa.Block) {
 					continue
 				}
 				msz := mType.Size()
+				if msz <= 0 {
+					m = nil
+					continue
+				}
 				mbase, moff := baseOffset(m.Args[0])
 				if mbase == base && moff == off && msz == sz {
 					// m is completely overwritten by v with no aliasing reads!

@@ -46,7 +46,7 @@ func (w *walkState) goPPUnrollStmtList(s []ir.Node) {
 		if usesNameBeforeRedecl(s[idx+3:], iv) {
 			continue
 		}
-		unrolled := goPPUnrollFor(n, iv, as.Y)
+		unrolled := w.goPPUnrollFor(n, iv, as.Y)
 		if unrolled == nil {
 			continue
 		}
@@ -57,7 +57,7 @@ func (w *walkState) goPPUnrollStmtList(s []ir.Node) {
 	}
 }
 
-func goPPUnrollFor(n *ir.ForStmt, iv *ir.Name, startExpr ir.Node) ir.Node {
+func (w *walkState) goPPUnrollFor(n *ir.ForStmt, iv *ir.Name, startExpr ir.Node) ir.Node {
 	if n.Label != nil || len(n.Init()) != 0 || n.Cond == nil || n.Post == nil {
 		return nil
 	}
@@ -129,6 +129,8 @@ func goPPUnrollFor(n *ir.ForStmt, iv *ir.Name, startExpr ir.Node) ir.Node {
 	unsafe := false
 	var localLabels map[*types.Sym]bool
 	var gotoTargets []*types.Sym
+	var localDecls []*ir.Name
+	seenDecl := make(map[*ir.Name]bool)
 	for _, stmt := range n.Body {
 		ir.Visit(stmt, func(x ir.Node) {
 			if unsafe {
@@ -162,8 +164,13 @@ func goPPUnrollFor(n *ir.ForStmt, iv *ir.Name, startExpr ir.Node) ir.Node {
 				gotoTargets = append(gotoTargets, sym)
 			case ir.ODCL:
 				v := x.(*ir.Decl).X
-				if v.Addrtaken() || v.Esc() == ir.EscHeap {
+				if v.Addrtaken() || v.Esc() == ir.EscHeap || v.Class != ir.PAUTO {
 					unsafe = true
+					return
+				}
+				if !seenDecl[v] {
+					seenDecl[v] = true
+					localDecls = append(localDecls, v)
 				}
 			case ir.OADDR:
 				if x.(*ir.AddrExpr).X == iv {
@@ -210,8 +217,15 @@ func goPPUnrollFor(n *ir.ForStmt, iv *ir.Name, startExpr ir.Node) ir.Node {
 				labelMap[sym] = typecheck.LookupNum(sym.Name+"_u", unrollLabelSeq)
 			}
 		}
+		var varMap map[*ir.Name]*ir.Name
+		if k > 0 && len(localDecls) > 0 {
+			varMap = make(map[*ir.Name]*ir.Name, len(localDecls))
+			for _, v := range localDecls {
+				varMap[v] = typecheck.TempAt(v.Pos(), w.curfunc, v.Type())
+			}
+		}
 		for _, stmt := range n.Body {
-			out.Append(substLoopVar(stmt, iv, val, labelMap))
+			out.Append(substLoopVar(stmt, iv, val, labelMap, varMap))
 		}
 	}
 	return ir.NewBlockStmt(n.Pos(), out)
@@ -290,7 +304,7 @@ func fitsIntType(t interface {
 	return false
 }
 
-func substLoopVar(stmt ir.Node, iv *ir.Name, val int64, labelMap map[*types.Sym]*types.Sym) ir.Node {
+func substLoopVar(stmt ir.Node, iv *ir.Name, val int64, labelMap map[*types.Sym]*types.Sym, varMap map[*ir.Name]*ir.Name) ir.Node {
 	copied := ir.DeepCopy(src.NoXPos, stmt)
 	var edit func(ir.Node) ir.Node
 	edit = func(x ir.Node) ir.Node {
@@ -298,6 +312,13 @@ func substLoopVar(stmt ir.Node, iv *ir.Name, val int64, labelMap map[*types.Sym]
 			lit := ir.NewBasicLit(x.Pos(), iv.Type(), constant.MakeInt64(val))
 			lit.SetTypecheck(1)
 			return lit
+		}
+		if len(varMap) > 0 {
+			if name, ok := x.(*ir.Name); ok {
+				if fresh := varMap[name]; fresh != nil {
+					return fresh
+				}
+			}
 		}
 		if len(labelMap) > 0 {
 			switch x.Op() {

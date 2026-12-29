@@ -4,6 +4,7 @@ cd "$(dirname "$0")/../.."
 unset GOROOT GOFLAGS GOEXPERIMENT
 export GOTOOLCHAIN=local GOAMD64=v1 GOENV=off GOWORK=off
 test "$(uname -sm)" = "Linux x86_64"
+python3 misc/gopp/test_gate.py
 export STOCK=d8a24c1c9c551029d7e96bede05c9824b3d5a9aa
 export PREVIOUS=967fc7b391729fcc39c224f726095e12f9d390ae
 CANDIDATE=$(git rev-parse HEAD)

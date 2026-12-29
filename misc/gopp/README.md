@@ -4,7 +4,7 @@ Build the fork normally with src/make.bash. No source patch, new language
 keyword or opt-in flag. See src/cmd/compile/internal/walk/range.go and
 src/runtime/gopp_amd64.{go,s}. A narrow uint64 reduction on []byte can use
 a runtime helper. A whole-function, zero-initialized reduction can tail-call
-it. -N and instrumented builds retain ordinary range lowering.
+it. For 0–2 bytes the compiler emits direct returns in eligible functions. -N and instrumented builds retain ordinary range lowering.
 
 Run bash misc/gopp/ci.sh in a full Git checkout of this branch with Rust
 1.101.0, Python 3, curl, Bash, GNU utilities and a C linker. The CI script

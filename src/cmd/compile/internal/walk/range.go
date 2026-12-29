@@ -695,7 +695,24 @@ func (w *walkState) goPPByteSum(r *ir.RangeStmt) ir.Node {
 	var init ir.Nodes
 	value := w.mkcall("goPPByteSum", sum.Type(), &init, b)
 	if len(init) == 0 && w.directByteSum(r, b, sum) {
-		return ir.NewTailCallStmt(r.Pos(), value)
+		// Avoid even a tail jump when one or two loads suffice.
+		pos := r.Pos()
+		length := func() ir.Node { return ir.NewUnaryExpr(pos, ir.OLEN, b) }
+		at := func(i int64) ir.Node {
+			x := ir.NewIndexExpr(pos, b, ir.NewInt(pos, i))
+			return typecheck.Conv(w.curfunc, typecheck.Expr(w.curfunc, x), sum.Type())
+		}
+		ret := func(x ir.Node) ir.Node { return ir.NewReturnStmt(pos, []ir.Node{x}) }
+		eq := func(i int64) ir.Node { return ir.NewBinaryExpr(pos, ir.OEQ, length(), ir.NewInt(pos, i)) }
+		tiny := ir.NewIfStmt(pos, ir.NewBinaryExpr(pos, ir.OLE, length(), ir.NewInt(pos, 2)), []ir.Node{
+			ir.NewIfStmt(pos, eq(1), []ir.Node{ret(at(0))}, nil),
+			ir.NewIfStmt(pos, eq(0), []ir.Node{ret(ir.NewInt(pos, 0))}, nil),
+			ret(ir.NewBinaryExpr(pos, ir.OADD, at(0), at(1))),
+		}, nil)
+		return ir.NewBlockStmt(pos, []ir.Node{
+			w.walkStmt(typecheck.Stmt(w.curfunc, tiny)),
+			ir.NewTailCallStmt(pos, value),
+		})
 	}
 	stmt := typecheck.Stmt(w.curfunc, ir.NewAssignOpStmt(r.Pos(), ir.OADD, sum, value))
 	stmt.(ir.InitNode).SetInit(init)

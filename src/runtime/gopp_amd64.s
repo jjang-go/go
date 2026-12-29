@@ -80,14 +80,32 @@ GLOBL sumMask<>(SB), RODATA|NOPTR, $32
 // AX, BX, CX hold base, length and capacity. Preserve all three on
 // the jump to the chunked implementation. This leaf uses baseline SSE2.
 TEXT ·goPPByteSum<ABIInternal>(SB), NOSPLIT|NOFRAME, $0-32
-	CMPQ BX, $32
-	JA large
-	CMPQ BX, $4
-	JB tiny
 	LEAQ sumMask<>(SB), DX
 	PXOR X0, X0
 	CMPQ BX, $16
-	JB medium
+	JAE wide
+	CMPQ BX, $8
+	JB small
+	MOVQ (AX), X1
+	MOVQ -8(AX)(BX*1), X2
+	MOVQ (DX)(BX*1), X3
+finish:
+	PAND X3, X2
+	PSADBW X0, X1
+	PSADBW X0, X2
+	PADDQ X2, X1
+	MOVQ X1, AX
+	RET
+small:
+	CMPQ BX, $4
+	JB tiny
+	MOVL (AX), X1
+	MOVL -4(AX)(BX*1), X2
+	MOVL 8(DX)(BX*1), X3
+	JMP finish
+wide:
+	CMPQ BX, $32
+	JA large
 	MOVOU (AX), X1
 	MOVOU -16(AX)(BX*1), X2
 	MOVOU -16(DX)(BX*1), X3
@@ -97,24 +115,6 @@ TEXT ·goPPByteSum<ABIInternal>(SB), NOSPLIT|NOFRAME, $0-32
 	PADDQ X2, X1
 	MOVOU X1, X2
 	PSRLDQ $8, X2
-	PADDQ X2, X1
-	MOVQ X1, AX
-	RET
-medium:
-	CMPQ BX, $8
-	JB small
-	MOVQ (AX), X1
-	MOVQ -8(AX)(BX*1), X2
-	MOVQ (DX)(BX*1), X3
-	JMP finish
-small:
-	MOVL (AX), X1
-	MOVL -4(AX)(BX*1), X2
-	MOVL 8(DX)(BX*1), X3
-finish:
-	PAND X3, X2
-	PSADBW X0, X1
-	PSADBW X0, X2
 	PADDQ X2, X1
 	MOVQ X1, AX
 	RET
@@ -137,4 +137,8 @@ zero:
 	XORL AX, AX
 	RET
 large:
+	CMPQ BX, $65536
+	JA chunked
+	JMP ·goPPSumBlock<ABIInternal>(SB)
+chunked:
 	JMP ·goPPLargeSum<ABIInternal>(SB)

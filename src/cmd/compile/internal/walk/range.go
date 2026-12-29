@@ -684,7 +684,7 @@ func (w *walkState) goPPByteSum(r *ir.RangeStmt) ir.Node {
 		return nil
 	}
 	sum, ok := a.X.(*ir.Name)
-	if !ok || sum.Class != ir.PAUTO || sum.Addrtaken() || sum.Type() != types.Types[types.TUINT64] {
+	if !ok || (sum.Class != ir.PAUTO && sum.Class != ir.PPARAMOUT) || sum.Addrtaken() || sum.Type() != types.Types[types.TUINT64] {
 		return nil
 	}
 	c, ok := a.Y.(*ir.ConvExpr)

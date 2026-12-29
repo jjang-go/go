@@ -1,40 +1,47 @@
-# Go++ performance review
+# Go++ byte sum experiment
 
-Git Flow: master tracks releases, develop integrates reviewed features.
-Branch feature/* from develop and target develop in a PR. Cut release/*
-from develop. Branch hotfix/* from master. Merge releases and fixes into
-master and back into develop. This is a review convention, not branch protection.
+Git Flow uses feature/* PRs into develop. Cut release/* from develop and
+hotfix/* from master. Merge releases and fixes into master and back into
+develop. No branch protection is configured by this experiment.
 
-## Linux amd64 byte sum
+## Reproduce on Linux amd64
 
-Use two Go toolchains built from the same upstream revision, differing only
-by the candidate patch. Record CPU, kernel, revision and flags. Use an idle,
-dedicated host with a stable power policy for release decisions. CPU affinity
-does not reserve the core. Do not compare across different runners.
+Run `bash misc/gopp/ci.sh` from the checkout with Bash, Python 3, curl,
+GNU coreutils, patch, tar, a linker and rustc 1.101.0. Use GO_ARCHIVE to
+supply an absolute path to an existing go1.27.5.linux-amd64.tar.gz.
+The script checks the SHA256 and uses temporary, isolated toolchains and
+build caches. It writes misc/gopp/run.json. CI uploads that file for 14 days.
 
-From this directory, set STOCK_GO and PLUS_GO to absolute Go executable paths
-and CPU to an allowed logical CPU. Use a fresh cache for each build.
-For the original prototype verify main.sum calls runtime.goPPByteSum only
-in the candidate using go tool objdump before timing.
+The candidate is the pinned Go 1.27.5 distribution plus gopp.patch, not
+the repository's moving src/ tree. Changes outside this fixture do not
+enter the candidate. The compiler matches a narrow loop on a byte slice
+with a new range variable and a local uint64 accumulator. Instrumented
+builds and -N keep the ordinary loop. The runtime uses SSE2 for chunks
+up to 64 KiB. No new Go keywords or flags are required.
 
-    unset GOROOT GOFLAGS GOEXPERIMENT
-    export GOAMD64=v1 GOTOOLCHAIN=local
-    work=$(mktemp -d)
-    GOCACHE="$work/a" "$STOCK_GO" build -o "$work/stock" bench.go
-    GOCACHE="$work/b" "$PLUS_GO" build -o "$work/plus" bench.go
-    python3 gate.py "$work/stock" "$work/plus" "$CPU" > "$work/run.json"
+The workflow checks pull requests targeting develop, master and release/*
+and pushes to develop, master, release/* or hotfix/*. Both regression and
+inconclusive results return a nonzero status. Branch protection is a
+separate setting. A hosted runner is not an isolated release benchmark.
 
-Compare candidate / stock elapsed times on repeated reads of the same
-buffer, floor(256 MiB / size) iterations. Check correctness, warm up once
-per executable and size, then measure 20 pairs (10 AB, 10 BA in shuffled
-order). Keep every sample. Record the JSON as a review artifact. The interval
-uses order statistics 6 and 15 per size; coverage assumes independent pairs
-and is not a simultaneous guarantee across sizes.
+## Method
 
-Provisional budget per size: upper endpoint <= 1.05 passes, lower endpoint
-> 1.05 fails. Overlap means review on an isolated host. Any error or nonzero
-exit blocks approval under this policy. Do not rerun until green. Report all
-runs and investigate environmental noise or implementation regressions.
-The budget limits regressions. Separately require evidence of improvement
-for the target sizes. Rust comparisons are a separate goal.
-This is a manual check for one kernel, not CI enforcement or a release suite.
+Go and Go++ run correctness checks for unaligned inputs, boundaries, nil,
+wraparound and reused loop variables. Verify the candidate call site and
+checksum every timed run, including Rust (-O). Use one allowed logical CPU
+and GOMAXPROCS=1. Repeat reads of the same buffer floor(256 MiB / size)
+times per sample. The program times only the loop. Each size gets one
+warm-up per binary and 20 pairs with 10 AB and 10 BA in shuffled order.
+Rust and any optional historical executables are interleaved outside
+each adjacent pair. Input order for standalone runs:
+
+    python3 gate.py ./stock ./candidate CPU ./rust [./historical ...] > run.json
+
+The ratio is candidate elapsed time / stock Go elapsed time for each pair.
+Use sorted ratios 6 and 15 (1-based) as the interval for the median.
+Coverage is about 95.86% per size for independent continuous observations.
+It does not cover all sizes jointly. PASS requires the upper bound <= 1.05.
+FAIL means the lower bound exceeds 1.05. REVIEW means the interval overlaps
+the limit. Errors also fail the job. Do not discard outliers or rerun until
+green. The test measures one byte-sum kernel. It does not guarantee parity
+with Rust, preservation of every prior gain or general compiler correctness.

@@ -89,7 +89,6 @@ TEXT ·goPPByteSum<ABIInternal>(SB), NOSPLIT|NOFRAME, $0-32
 	MOVQ (AX), X1
 	MOVQ -8(AX)(BX*1), X2
 	MOVQ (DX)(BX*1), X3
-finish:
 	PAND X3, X2
 	PSADBW X0, X1
 	PSADBW X0, X2
@@ -99,10 +98,25 @@ finish:
 small:
 	CMPQ BX, $4
 	JB tiny
-	MOVL (AX), X1
-	MOVL -4(AX)(BX*1), X2
-	MOVL 8(DX)(BX*1), X3
-	JMP finish
+	MOVL (AX), R8
+	MOVL -4(AX)(BX*1), R9
+	MOVL 8(DX)(BX*1), CX
+	ANDL CX, R9
+	MOVL R8, R10
+	ANDL $0x00ff00ff, R8
+	SHRL $8, R10
+	ANDL $0x00ff00ff, R10
+	ADDL R10, R8
+	MOVL R9, R11
+	ANDL $0x00ff00ff, R9
+	SHRL $8, R11
+	ANDL $0x00ff00ff, R11
+	ADDL R11, R9
+	ADDL R9, R8
+	MOVWQZX R8, AX
+	SHRL $16, R8
+	ADDL R8, AX
+	RET
 wide:
 	CMPQ BX, $32
 	JA large

@@ -183,6 +183,7 @@ func (w *walkState) walkStmt(n ir.Node) ir.Node {
 }
 
 func (w *walkState) walkStmtList(s []ir.Node) {
+	w.goPPUnrollStmtList(s)
 	for i := range s {
 		s[i] = w.walkStmt(s[i])
 	}

@@ -445,6 +445,7 @@ var passes = [...]ssa.Pass{
 	{Name: "generic deadcode", Fn: deadcode, Required: true}, // remove dead stores, which otherwise mess up store chain
 	{Name: "late fuse", Fn: fuseLate},
 	{Name: "check bce", Fn: checkbce},
+	{Name: "load forward", Fn: loadForward},
 	{Name: "dse", Fn: dse},
 	{Name: "memcombine", Fn: memcombine},
 	{Name: "writebarrier", Fn: writebarrier, Required: true}, // expand write barrier ops

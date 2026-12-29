@@ -14,6 +14,7 @@ import (
 	"cmd/compile/internal/ssagen"
 	"cmd/compile/internal/typecheck"
 	"cmd/compile/internal/types"
+	"cmd/internal/obj"
 	"cmd/internal/src"
 	"cmd/internal/sys"
 )
@@ -693,7 +694,37 @@ func (w *walkState) goPPByteSum(r *ir.RangeStmt) ir.Node {
 	}
 	var init ir.Nodes
 	value := w.mkcall("goPPByteSum", sum.Type(), &init, b)
+	if len(init) == 0 && w.directByteSum(r, b, sum) {
+		return ir.NewTailCallStmt(r.Pos(), value)
+	}
 	stmt := typecheck.Stmt(w.curfunc, ir.NewAssignOpStmt(r.Pos(), ir.OADD, sum, value))
 	stmt.(ir.InitNode).SetInit(init)
 	return w.walkStmt(stmt)
+}
+
+// directByteSum allows a tail jump only for an entire, ABI-identical
+// reduction. The ordered body must have no side effects after the loop
+// and the input must come from the caller, not from this stack frame.
+func (w *walkState) directByteSum(r *ir.RangeStmt, b, sum *ir.Name) bool {
+	f := w.curfunc
+	t := f.Type()
+	if f.ABI != obj.ABIInternal || f.IsClosure() || f.HasDefer() || t.Recv() != nil ||
+		t.NumParams() != 1 || t.NumResults() != 1 || t.Results()[0].Type != sum.Type() ||
+		!types.Identical(t.Params()[0].Type, b.Type()) {
+		return false
+	}
+	body := f.Body
+	if len(body) != 6 || body[4] != r || body[0].Op() != ir.ODCL || body[2].Op() != ir.ODCL {
+		return false
+	}
+	start, ok := body[1].(*ir.AssignStmt)
+	if !ok || start.X != sum || start.Y != nil {
+		return false
+	}
+	load, ok := body[3].(*ir.AssignStmt)
+	if !ok || !b.AutoTemp() || load.X != b || load.Y == nil || load.Y.Op() != ir.ONAME || load.Y.(*ir.Name).Class != ir.PPARAM {
+		return false
+	}
+	ret, ok := body[5].(*ir.ReturnStmt)
+	return ok && len(ret.Init()) == 0 && len(ret.Results) == 1 && ret.Results[0] == sum
 }

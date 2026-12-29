@@ -4,7 +4,7 @@ package runtime
 func goPPSumBlock(b []byte) uint64
 
 // Keep individual assembly calls bounded, with safe points between blocks.
-func goPPByteSum(b []byte) uint64 {
+func goPPLargeSum(b []byte) uint64 {
 	var n uint64
 	for len(b) > 65536 {
 		n += goPPSumBlock(b[:65536])
@@ -12,3 +12,6 @@ func goPPByteSum(b []byte) uint64 {
 	}
 	return n + goPPSumBlock(b)
 }
+
+//go:noescape
+func goPPByteSum(b []byte) uint64

@@ -1,4 +1,4 @@
-"""Linux byte-sum regression check. Usage: python3 gate.py STOCK PLUS CPU > run.json
+"""Linux byte-sum regression check. Usage: python3 gate.py STOCK PLUS CPU RUST [OLD ...] > run.json
 Use the Go benchmark in this directory, built with isolated caches.
 Exit 0: within budget, 1: regression, 2: inconclusive. Errors also block.
 """
@@ -36,17 +36,17 @@ def sample(binary, size, expected):
 
 
 def main():
-    stock, plus, cpu = sys.argv[1:]
+    stock, plus, cpu, rust, *others = sys.argv[1:]
     os.sched_setaffinity(0, {int(cpu)})
     os.environ["GOMAXPROCS"] = "1"
-    binaries = [stock, plus]
+    binaries = [stock, plus, rust, *others]
     hashes = [hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in binaries]
     if hashes[0] == hashes[1]:
         raise ValueError("identical binaries: check build caches")
-    for binary in binaries:
+    for binary in binaries[:2] + others:
         if subprocess.check_output([binary], timeout=120).strip() != b"PASS":
             raise ValueError("correctness check failed")
-    report = dict(cpu=int(cpu), sha256=hashes, limit=LIMIT, sizes={})
+    report = dict(labels=["Go", "Go++", "Rust"] + [Path(p).name for p in others], cpu=int(cpu), sha256=hashes, limit=LIMIT, sizes={})
     rng = random.Random(17)
     statuses = set()
     for size in SIZES:
@@ -57,16 +57,21 @@ def main():
         rng.shuffle(orders)
         pairs = []
         for first in orders:
-            times = [0, 0]
-            for idx in (first, 1-first):
+            times = [0] * len(binaries)
+            extra = list(range(2, len(binaries)))
+            rng.shuffle(extra)
+            where = rng.randrange(len(extra)+1)
+            order = extra[:where] + [first, 1-first] + extra[where:]
+            for idx in order:
                 times[idx] = sample(binaries[idx], size, expected)
             pairs.append(times)
-        ratios = [p/s for s, p in pairs]
+        ratios = [p/s for s, p, *_ in pairs]
         status, interval = classify(ratios)
         statuses.add(status)
         report["sizes"][size] = dict(status=status, median=statistics.median(ratios),
-                                     interval=interval, first=orders, ns=pairs)
-        print(size, status, round(statistics.median(ratios), 3), interval,
+                                     interval=interval, first=orders, ns=pairs,
+                                     median_ms=[statistics.median(v)/1e6 for v in zip(*pairs)])
+        print(size, report["sizes"][size]["median_ms"], status, round(statistics.median(ratios), 3), interval,
               file=sys.stderr, flush=True)
     print(json.dumps(report, indent=2))
     return 1 if "FAIL" in statuses else 2 if "REVIEW" in statuses else 0

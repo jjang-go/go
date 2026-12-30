@@ -44,6 +44,9 @@ func (w *walkState) walkRange(nrange *ir.RangeStmt) ir.Node {
 	if fast := w.goPPByteSum(nrange); fast != nil {
 		return fast
 	}
+	if fast := w.goPPVecRange(nrange); fast != nil {
+		return fast
+	}
 	if isMapClear(nrange) {
 		return w.mapRangeClear(nrange)
 	}

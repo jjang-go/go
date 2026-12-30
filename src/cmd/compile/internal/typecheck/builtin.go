@@ -258,10 +258,14 @@ var runtimeDecls = [...]struct {
 	{"riscv64HasZbb", varTag, 6},
 	{"asanregisterglobals", funcTag, 137},
 	{"KeepAlive", funcTag, 11},
+	{"goPPByteSum", funcTag, 165},
+	{"goPPVecAddF64", funcTag, 167},
+	{"goPPVecMulF64", funcTag, 167},
+	{"goPPVecSumI64", funcTag, 169},
 }
 
 func runtimeTypes() []*types.Type {
-	var typs [165]*types.Type
+	var typs [170]*types.Type
 	typs[0] = types.ByteType
 	typs[1] = types.NewPtr(typs[0])
 	typs[2] = types.Types[types.TANY]
@@ -427,6 +431,11 @@ func runtimeTypes() []*types.Type {
 	typs[162] = newSig(params(typs[30], typs[30], typs[15]), nil)
 	typs[163] = types.NewArray(typs[0], 16)
 	typs[164] = newSig(params(typs[7], typs[67], typs[163], typs[30], typs[13], typs[71], typs[71]), params(typs[67]))
+	typs[165] = newSig(params(typs[42]), params(typs[24]))
+	typs[166] = types.NewSlice(typs[18])
+	typs[167] = newSig(params(typs[166], typs[166], typs[166]), nil)
+	typs[168] = types.NewSlice(typs[22])
+	typs[169] = newSig(params(typs[168]), params(typs[22]))
 	return typs[:]
 }
 

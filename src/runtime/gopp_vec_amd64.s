@@ -1,0 +1,290 @@
+// Copyright 2026 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+#include "textflag.h"
+
+// func goPPVecAddF64AVX2(dst, a, b *float64, n int)
+// ABIInternal: AX=dst, BX=a, CX=b, DI=n
+TEXT ·goPPVecAddF64AVX2<ABIInternal>(SB), NOSPLIT|NOFRAME, $0-32
+	CMPQ DI, $16
+	JB vec4
+loop16:
+	VMOVUPD (BX), Y0
+	VMOVUPD 32(BX), Y1
+	VMOVUPD 64(BX), Y2
+	VMOVUPD 96(BX), Y3
+	VADDPD (CX), Y0, Y0
+	VADDPD 32(CX), Y1, Y1
+	VADDPD 64(CX), Y2, Y2
+	VADDPD 96(CX), Y3, Y3
+	VMOVUPD Y0, (AX)
+	VMOVUPD Y1, 32(AX)
+	VMOVUPD Y2, 64(AX)
+	VMOVUPD Y3, 96(AX)
+	ADDQ $128, AX
+	ADDQ $128, BX
+	ADDQ $128, CX
+	SUBQ $16, DI
+	CMPQ DI, $16
+	JAE loop16
+vec4:
+	CMPQ DI, $4
+	JB scalar
+loop4:
+	VMOVUPD (BX), Y0
+	VADDPD (CX), Y0, Y0
+	VMOVUPD Y0, (AX)
+	ADDQ $32, AX
+	ADDQ $32, BX
+	ADDQ $32, CX
+	SUBQ $4, DI
+	CMPQ DI, $4
+	JAE loop4
+scalar:
+	TESTQ DI, DI
+	JE done
+sloop:
+	MOVSD (BX), X0
+	ADDSD (CX), X0
+	MOVSD X0, (AX)
+	ADDQ $8, AX
+	ADDQ $8, BX
+	ADDQ $8, CX
+	DECQ DI
+	JNZ sloop
+done:
+	VZEROUPPER
+	RET
+
+// func goPPVecAddF64SSE2(dst, a, b *float64, n int)
+TEXT ·goPPVecAddF64SSE2<ABIInternal>(SB), NOSPLIT|NOFRAME, $0-32
+	CMPQ DI, $8
+	JB vec2
+loop8:
+	MOVUPD (BX), X0
+	MOVUPD 16(BX), X1
+	MOVUPD 32(BX), X2
+	MOVUPD 48(BX), X3
+	ADDPD (CX), X0
+	ADDPD 16(CX), X1
+	ADDPD 32(CX), X2
+	ADDPD 48(CX), X3
+	MOVUPD X0, (AX)
+	MOVUPD X1, 16(AX)
+	MOVUPD X2, 32(AX)
+	MOVUPD X3, 48(AX)
+	ADDQ $64, AX
+	ADDQ $64, BX
+	ADDQ $64, CX
+	SUBQ $8, DI
+	CMPQ DI, $8
+	JAE loop8
+vec2:
+	CMPQ DI, $2
+	JB scalar
+loop2:
+	MOVUPD (BX), X0
+	ADDPD (CX), X0
+	MOVUPD X0, (AX)
+	ADDQ $16, AX
+	ADDQ $16, BX
+	ADDQ $16, CX
+	SUBQ $2, DI
+	CMPQ DI, $2
+	JAE loop2
+scalar:
+	TESTQ DI, DI
+	JE done
+	MOVSD (BX), X0
+	ADDSD (CX), X0
+	MOVSD X0, (AX)
+done:
+	RET
+
+// func goPPVecMulF64AVX2(dst, a, b *float64, n int)
+TEXT ·goPPVecMulF64AVX2<ABIInternal>(SB), NOSPLIT|NOFRAME, $0-32
+	CMPQ DI, $16
+	JB vec4
+loop16:
+	VMOVUPD (BX), Y0
+	VMOVUPD 32(BX), Y1
+	VMOVUPD 64(BX), Y2
+	VMOVUPD 96(BX), Y3
+	VMULPD (CX), Y0, Y0
+	VMULPD 32(CX), Y1, Y1
+	VMULPD 64(CX), Y2, Y2
+	VMULPD 96(CX), Y3, Y3
+	VMOVUPD Y0, (AX)
+	VMOVUPD Y1, 32(AX)
+	VMOVUPD Y2, 64(AX)
+	VMOVUPD Y3, 96(AX)
+	ADDQ $128, AX
+	ADDQ $128, BX
+	ADDQ $128, CX
+	SUBQ $16, DI
+	CMPQ DI, $16
+	JAE loop16
+vec4:
+	CMPQ DI, $4
+	JB scalar
+loop4:
+	VMOVUPD (BX), Y0
+	VMULPD (CX), Y0, Y0
+	VMOVUPD Y0, (AX)
+	ADDQ $32, AX
+	ADDQ $32, BX
+	ADDQ $32, CX
+	SUBQ $4, DI
+	CMPQ DI, $4
+	JAE loop4
+scalar:
+	TESTQ DI, DI
+	JE done
+sloop:
+	MOVSD (BX), X0
+	MULSD (CX), X0
+	MOVSD X0, (AX)
+	ADDQ $8, AX
+	ADDQ $8, BX
+	ADDQ $8, CX
+	DECQ DI
+	JNZ sloop
+done:
+	VZEROUPPER
+	RET
+
+// func goPPVecMulF64SSE2(dst, a, b *float64, n int)
+TEXT ·goPPVecMulF64SSE2<ABIInternal>(SB), NOSPLIT|NOFRAME, $0-32
+	CMPQ DI, $8
+	JB vec2
+loop8:
+	MOVUPD (BX), X0
+	MOVUPD 16(BX), X1
+	MOVUPD 32(BX), X2
+	MOVUPD 48(BX), X3
+	MULPD (CX), X0
+	MULPD 16(CX), X1
+	MULPD 32(CX), X2
+	MULPD 48(CX), X3
+	MOVUPD X0, (AX)
+	MOVUPD X1, 16(AX)
+	MOVUPD X2, 32(AX)
+	MOVUPD X3, 48(AX)
+	ADDQ $64, AX
+	ADDQ $64, BX
+	ADDQ $64, CX
+	SUBQ $8, DI
+	CMPQ DI, $8
+	JAE loop8
+vec2:
+	CMPQ DI, $2
+	JB scalar
+loop2:
+	MOVUPD (BX), X0
+	MULPD (CX), X0
+	MOVUPD X0, (AX)
+	ADDQ $16, AX
+	ADDQ $16, BX
+	ADDQ $16, CX
+	SUBQ $2, DI
+	CMPQ DI, $2
+	JAE loop2
+scalar:
+	TESTQ DI, DI
+	JE done
+	MOVSD (BX), X0
+	MULSD (CX), X0
+	MOVSD X0, (AX)
+done:
+	RET
+
+// func goPPVecSumI64AVX2(a *int64, n int) int64
+// ABIInternal: AX=a, BX=n -> AX=sum
+TEXT ·goPPVecSumI64AVX2<ABIInternal>(SB), NOSPLIT|NOFRAME, $0-24
+	VPXOR Y0, Y0, Y0
+	VPXOR Y1, Y1, Y1
+	VPXOR Y2, Y2, Y2
+	VPXOR Y3, Y3, Y3
+	CMPQ BX, $16
+	JB vec4
+loop16:
+	VPADDQ (AX), Y0, Y0
+	VPADDQ 32(AX), Y1, Y1
+	VPADDQ 64(AX), Y2, Y2
+	VPADDQ 96(AX), Y3, Y3
+	ADDQ $128, AX
+	SUBQ $16, BX
+	CMPQ BX, $16
+	JAE loop16
+	VPADDQ Y1, Y0, Y0
+	VPADDQ Y3, Y2, Y2
+	VPADDQ Y2, Y0, Y0
+vec4:
+	CMPQ BX, $4
+	JB fold
+loop4:
+	VPADDQ (AX), Y0, Y0
+	ADDQ $32, AX
+	SUBQ $4, BX
+	CMPQ BX, $4
+	JAE loop4
+fold:
+	VEXTRACTI128 $1, Y0, X1
+	VPADDQ X1, X0, X0
+	VPSRLDQ $8, X0, X1
+	VPADDQ X1, X0, X0
+	VMOVQ X0, CX
+	TESTQ BX, BX
+	JE done
+sloop:
+	ADDQ (AX), CX
+	ADDQ $8, AX
+	DECQ BX
+	JNZ sloop
+done:
+	MOVQ CX, AX
+	VZEROUPPER
+	RET
+
+// func goPPVecSumI64SSE2(a *int64, n int) int64
+TEXT ·goPPVecSumI64SSE2<ABIInternal>(SB), NOSPLIT|NOFRAME, $0-24
+	PXOR X0, X0
+	PXOR X1, X1
+	CMPQ BX, $8
+	JB vec2
+loop8:
+	MOVOU (AX), X2
+	MOVOU 16(AX), X3
+	MOVOU 32(AX), X4
+	MOVOU 48(AX), X5
+	PADDQ X2, X0
+	PADDQ X3, X1
+	PADDQ X4, X0
+	PADDQ X5, X1
+	ADDQ $64, AX
+	SUBQ $8, BX
+	CMPQ BX, $8
+	JAE loop8
+	PADDQ X1, X0
+vec2:
+	CMPQ BX, $2
+	JB fold
+loop2:
+	MOVOU (AX), X2
+	PADDQ X2, X0
+	ADDQ $16, AX
+	SUBQ $2, BX
+	CMPQ BX, $2
+	JAE loop2
+fold:
+	MOVOU X0, X1
+	PSRLDQ $8, X1
+	PADDQ X1, X0
+	MOVQ X0, CX
+	TESTQ BX, BX
+	JE done
+	ADDQ (AX), CX
+done:
+	MOVQ CX, AX
+	RET

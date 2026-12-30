@@ -77,7 +77,10 @@ def measure_compile(go_bin, pkgs, pairs=5):
     return res
 
 
-def run_peak_rss_kib(cmd):
+def run_peak_rss_kib(cmd, rusage_bin=None):
+    if rusage_bin and Path(rusage_bin).exists():
+        out = subprocess.check_output([str(rusage_bin)] + cmd, text=True, timeout=60).strip()
+        return int(out), ""
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     _, status, rusage = os.wait4(p.pid, 0)
     out = p.stdout.read().decode()
@@ -175,11 +178,12 @@ def main():
           f"ratio={comp['ratio']:.3f}/{comp['status']}", file=sys.stderr, flush=True)
 
     # 2. Peak RSS gate (Go, Go++, Rust, C++ on binarytrees & jsonparse)
+    rusage_bin = work / "rusage_exec"
     rss_report = {}
     for name, arg in (("binarytrees", "14"), ("jsonparse", "5000")):
         rss_vals = {}
         for label in ("go", "gopp", "rust", "cpp"):
-            samples = [run_peak_rss_kib([str(work / f"{name}-{label}"), arg])[0] for _ in range(3)]
+            samples = [run_peak_rss_kib([str(work / f"{name}-{label}"), arg], rusage_bin)[0] for _ in range(3)]
             rss_vals[label] = int(median(samples))
         chk = check_rss_ratio(rss_vals["go"], rss_vals["gopp"])
         chk["rust_kib"] = rss_vals["rust"]

@@ -1,0 +1,39 @@
+name: Go++ full stdlib verify
+on:
+  pull_request:
+    branches: [develop, master, 'release/**']
+    paths:
+      - 'src/**'
+      - '.github/workflows/gopp-std.yml'
+  push:
+    branches: [master, 'release/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gopp-std-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  std-full:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Build Go++ toolchain and run full go test -short std
+        run: |
+          set -euo pipefail
+          unset GOROOT GOFLAGS GOEXPERIMENT
+          export GOTOOLCHAIN=local GOAMD64=v1 GOENV=off GOWORK=off
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          curl -fsSL --retry 3 https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o "$work/boot.tgz"
+          echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  $work/boot.tgz" | sha256sum -c -
+          tar xzf "$work/boot.tgz" -C "$work"
+          export GOROOT_BOOTSTRAP="$work/go"
+          export GOCACHE="$work/gocache"
+          (cd src && bash make.bash)
+          ./bin/go test -short std
+          ./bin/go test -short cmd/compile/internal/walk cmd/compile/internal/ssacompile

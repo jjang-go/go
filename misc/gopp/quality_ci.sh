@@ -48,6 +48,7 @@ echo "=== Compiler & stdlib test suite with Go++ ==="
 
 # 2. Build binaries for RSS, heap alloc, and HTTP P99 gates
 mkdir -p "$work/bins"
+g++ -O2 -std=c++20 misc/gopp/rusage_exec.cpp -o "$work/bins/rusage_exec"
 GOCACHE="$work/cache-go" "$work/root-go/bin/go" build -o "$work/bins/alloc-go" misc/gopp/alloc_check.go
 GOCACHE="$work/cache-gopp" "$work/root-gopp/bin/go" build -o "$work/bins/alloc-gopp" misc/gopp/alloc_check.go
 

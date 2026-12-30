@@ -143,8 +143,19 @@ func (w *walkState) goPPUnrollFor(n *ir.ForStmt, iv *ir.Name, startExpr ir.Node)
 			}
 			switch x.Op() {
 			case ir.OBREAK, ir.OCONTINUE, ir.ORETURN,
-				ir.ODEFER, ir.OGO, ir.OCLOSURE, ir.OSWITCH, ir.OSELECT, ir.ORANGE:
+				ir.ODEFER, ir.OGO, ir.OCLOSURE, ir.OSWITCH, ir.OSELECT, ir.ORANGE,
+				ir.OCALL, ir.OCALLINTER:
 				unsafe = true
+			case ir.OCALLFUNC:
+				// Avoid duplicating real call sites (preserves PC-based bisect/profiling
+				// and prevents code bloat). Allow hardware-intrinsic leaf calls like math.sqrt.
+				call := x.(*ir.CallExpr)
+				name := ir.StaticCalleeName(call.Fun)
+				if name == nil || name.Sym() == nil || name.Sym().Pkg == nil ||
+					name.Sym().Pkg.Path != "math" || name.Sym().Name != "sqrt" {
+					unsafe = true
+					return
+				}
 			case ir.OLABEL:
 				sym := x.(*ir.LabelStmt).Label
 				if sym == nil || !strings.HasPrefix(sym.Name, ".i") {
@@ -214,7 +225,7 @@ func (w *walkState) goPPUnrollFor(n *ir.ForStmt, iv *ir.Name, startExpr ir.Node)
 			labelMap = make(map[*types.Sym]*types.Sym, len(localLabels))
 			for sym := range localLabels {
 				unrollLabelSeq++
-				labelMap[sym] = typecheck.LookupNum(sym.Name+"_u", unrollLabelSeq)
+				labelMap[sym] = typecheck.LookupNum(".iu", unrollLabelSeq)
 			}
 		}
 		var varMap map[*ir.Name]*ir.Name
